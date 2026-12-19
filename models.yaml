@@ -1,0 +1,44 @@
+# Strata model catalog — single source of truth for Switch-Strata.ps1 and Install-Strata.ps1.
+#
+# Each model gets its own container and launch preset; all containers share strata-data and the API key.
+#   label      Human-readable name (README, status).
+#   container  Docker container name.
+#   preset     Strata preset saved under /data/state/strata/launch/ ("docker" is Strata's built-in default).
+#   image      Strata image for this model.
+#   env        Launcher environment: FAMILY, MODEL, CONTEXT, KV, VISION, DRAFTING, STRATA_SET, ...
+#
+# Change a value here and run Switch-Strata.ps1 <id>: the script recreates only the container
+# whose image, env, port or data mount drifted. Data and downloads are kept.
+# Add a model by copying an entry, then run Install-Strata.ps1 -Model <id> once if Windows-side setup is new.
+
+default_model: qwen38
+host_port: 8899
+
+models:
+  qwen38:
+    label: "Qwen3.8-Flash-Next (IQ3_XXS, 256K, vision)"
+    container: strata-qwen38
+    preset: docker
+    image: ghcr.io/niko1221/strata:0.2.33-cuda13
+    env:
+      FAMILY: qwen
+      MODEL: IQ3_XXS
+      CONTEXT: 256k
+      KV: k8v4
+      VISION: cpu
+      DRAFTING: dflash2
+      STRATA_SET: "mmap-experts=off resident-experts=on vram-reserve-mib=1856"
+
+  qwen4:
+    label: "Qwen4-35B-A3B Compact (1M, vision)"
+    container: strata-qwen4
+    preset: qwen4
+    image: ghcr.io/niko1221/strata:0.2.34-cuda13
+    env:
+      FAMILY: qwen4-35b-a3b
+      MODEL: Compact
+      CONTEXT: 1048576
+      KV: int8
+      VISION: cpu
+      DRAFTING: dflash2
+      STRATA_SET: "vram-reserve-mib=1856"
