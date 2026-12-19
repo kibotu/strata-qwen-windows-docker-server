@@ -60,7 +60,7 @@ machine on your LAN use `http://<windows-ip>:8899/v1`. The firewall allows the l
 | `host_port` | host port shared by both containers (default `8899`) |
 | `label` | human-readable name |
 | `container` | Docker container name |
-| `preset` | Strata launch preset under `/data/state/strata/launch/`; `docker` is Strata's built-in default |
+| `preset` | Strata launch preset under `/data/config/strata/launch-presets/`; `docker` is Strata's built-in default |
 | `image` | Strata image for this model |
 | `env` | launcher variables: `FAMILY`, `MODEL`, `CONTEXT`, `KV`, `VISION`, `DRAFTING`, `STRATA_SET`, … |
 
@@ -85,12 +85,90 @@ $key = (Get-Content .\strata-config\api-key.txt -Raw).Trim()
 curl.exe http://127.0.0.1:8899/v1/models -H "Authorization: Bearer $key"
 ```
 
-On this machine OpenCode is already set up in `%USERPROFILE%\.config\opencode\opencode.jsonc`:
-provider `kira`, base URL `http://127.0.0.1:8899/v1`, key read from `strata-config\api-key.txt`.
-Use `kira/qwen` while `qwen38` runs and `kira/qwen4` while `qwen4` runs. Strata answers any model name,
-but the context window and attachment limits come from the entry you pick.
+## OpenCode config
 
-Step-by-step OpenCode setup, reasoning variants (`#low`, `#none`) and tuning notes: [switch.md](switch.md).
+On this machine OpenCode is configured in `%USERPROFILE%\.config\opencode\opencode.jsonc`
+(the previous file is next to it as `opencode.jsonc.bak-before-v2`). It uses the v2 shape:
+`providers` with per-provider `settings`. Merge this block into another machine's config:
+
+```jsonc
+{
+  "$schema": "https://opencode.ai/config.json",
+  "model": "kira/qwen",
+  "compaction": { "auto": true, "background": false, "buffer": "47.68%" },
+  "agents": {
+    "title": { "model": "kira/qwen#none" }
+  },
+  "providers": {
+    "kira": {
+      "name": "Kira (Strata local)",
+      "package": "@opencode/ai/providers/openai-compatible",
+      "settings": {
+        "baseURL": "http://127.0.0.1:8899/v1",
+        "apiKey": "{file:E:/strata/strata-config/api-key.txt}",
+        "headerTimeout": 900000,
+        "chunkTimeout": 900000
+      },
+      "models": {
+        "qwen": {
+          "name": "Qwen3.8 Flash Next GSQ (IQ3_XXS)",
+          "type": "chat",
+          "capabilities": {
+            "tools": true,
+            "input": ["text", "image"],
+            "output": ["text"],
+            "reasoning": { "supported": true, "effort": ["low", "medium", "high"], "toggle": true }
+          },
+          "compatibility": { "reasoningField": "reasoning_content" },
+          "variants": [
+            { "id": "low", "settings": { "reasoningEffort": "low" }, "body": { "reasoning_budget_tokens": 2048 } },
+            { "id": "none", "body": { "reasoning_effort": "none" } },
+            { "id": "budget", "body": { "reasoning_budget_tokens": 4096 } }
+          ],
+          "limit": { "context": 262144, "input": 258048, "output": 32768 }
+        },
+        "qwen4": {
+          "name": "Qwen4 35B A3B Compact (1M)",
+          "type": "chat",
+          "capabilities": {
+            "tools": true,
+            "input": ["text", "image"],
+            "output": ["text"],
+            "reasoning": { "supported": true, "effort": ["low", "medium", "high"], "toggle": true }
+          },
+          "compatibility": { "reasoningField": "reasoning_content" },
+          "variants": [
+            { "id": "low", "settings": { "reasoningEffort": "low" }, "body": { "reasoning_budget_tokens": 2048 } },
+            { "id": "none", "body": { "reasoning_effort": "none" } },
+            { "id": "budget", "body": { "reasoning_budget_tokens": 4096 } }
+          ],
+          "limit": { "context": 1048576, "input": 1044480, "output": 131072 }
+        }
+      }
+    }
+  }
+}
+```
+
+- **Pick the model that matches the running container:** `kira/qwen` while `strata-qwen38` runs, `kira/qwen4`
+  while `strata-qwen4` runs; switch with `/models` in the TUI. Strata ignores the requested name, so the
+  wrong pick still answers, but the context window and attachment limits come from the entry you pick.
+- **`{file:E:/strata/strata-config/api-key.txt}`** reads the key from disk at startup; never paste the key
+  into the JSON. `headerTimeout` and `chunkTimeout` (900000 ms) cover cold model loads and long thinking.
+- **Reasoning variants:** no suffix is the server default (`high` effort); `#low` sends low effort with a
+  2,048-token reasoning budget; `#none` disables thinking (used for chat titles and quick replies);
+  `#budget` caps reasoning at 4,096 tokens. Thinking arrives in `reasoning_content`, hence
+  `reasoningField`.
+- **Compaction:** the 47.68% buffer matches Strata's own reply/thinking reserve (≈123K of 258,048 at 256K,
+  ≈498K of 1,044,480 at 1M), so OpenCode compacts before the server runs out of room mid-answer.
+
+Quick check from a terminal (answers `ok`; `kira/qwen4#none` answers fastest):
+
+```powershell
+opencode run --model kira/qwen4 "Reply with exactly: ok"
+```
+
+Step-by-step walkthrough, real outputs and tuning notes: [switch.md](switch.md).
 
 ## Files
 
